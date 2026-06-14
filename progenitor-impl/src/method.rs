@@ -147,7 +147,7 @@ impl FromStr for BodyContentType {
         let offset = s.find(';').unwrap_or(s.len());
         match &s[..offset] {
             "application/octet-stream" => Ok(Self::OctetStream),
-            "application/json" => Ok(Self::Json),
+            "application/json" | "application/vnd.api+json" => Ok(Self::Json),
             "application/x-www-form-urlencoded" => Ok(Self::FormUrlencoded),
             "text/plain" | "text/x-markdown" => Ok(Self::Text(String::from(&s[..offset]))),
             _ => Err(Error::UnexpectedFormat(format!(
@@ -1408,7 +1408,7 @@ impl Generator {
     ///             param_1,
     ///             param_2,
     ///         } = self;
-    ///     
+    ///
     ///         let param_1 = param_1.map_err(Error::InvalidRequest)?;
     ///         let param_2 = param_1.map_err(Error::InvalidRequest)?;
     ///
@@ -2051,14 +2051,22 @@ impl Generator {
             None => return Ok(None),
         };
 
-        let (content_str, media_type) = match (body.content.first(), body.content.len()) {
-            (None, _) => return Ok(None),
-            (Some(first), 1) => first,
-            (_, n) => todo!(
+        let (content_str, media_type) = if body.content.is_empty() {
+            return Ok(None);
+        } else if let Some(content) = body.content.first() {
+            content
+        } else if let Some(content) = body
+            .content
+            .iter()
+            .find(|(content_str, _)| *content_str == "application/json")
+        {
+            content
+        } else {
+            todo!(
                 "more media types than expected for {}: {}",
                 operation.operation_id.as_ref().unwrap(),
-                n,
-            ),
+                body.content.len(),
+            )
         };
 
         let schema = media_type.schema.as_ref().ok_or_else(|| {
